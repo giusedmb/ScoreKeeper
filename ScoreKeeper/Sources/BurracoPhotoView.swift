@@ -201,6 +201,10 @@ struct BurracoPhotoView: View {
                         Text("\(count == 1 ? "1 carta letta" : "\(count) carte lette") · \(sideName). Confronta il numero con \(isTable ? "il tavolo" : "le carte in mano") e tocca quelle sbagliate.")
                             .svText(.body).foregroundStyle(SV.Palette.inkMuted)
                     }
+                    if !fixes.isEmpty {
+                        Text("Corretto secondo le regole: \(fixes.joined(separator: ", ")). Controlla.")
+                            .svText(.body).foregroundStyle(SV.Palette.inkMuted)
+                    }
                     if !impossible.isEmpty {
                         Text("Lettura impossibile con due mazzi: \(impossible.sorted().map(Self.impossibleName).joined(separator: ", ")). Controlla.")
                             .svText(.body).foregroundStyle(Color.scoreNegative)
@@ -304,6 +308,12 @@ struct BurracoPhotoView: View {
         // U+FE0E keeps the suit as text instead of an emoji
         "H": ("♥\u{FE0E}", "cuori"), "D": ("♦\u{FE0E}", "quadri"), "C": ("♣\u{FE0E}", "fiori"), "S": ("♠\u{FE0E}", "picche")
     ]
+
+    /// "K♥ → K♦" for each card the rules corrected
+    private var fixes: [String] {
+        func short(_ code: String) -> String { "\(code.dropLast())\(Self.suits[String(code.suffix(1))]?.glyph ?? "")" }
+        return melds.flatMap(\.cards).compactMap { card in card.was.map { "\(short($0)) → \(short(card.code))" } }
+    }
 
     private static func impossibleName(_ code: String) -> String {
         if code == "JK" { return "jolly (più di 4)" }

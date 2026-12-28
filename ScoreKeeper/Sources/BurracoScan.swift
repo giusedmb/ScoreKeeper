@@ -5,7 +5,9 @@ import UIKit
 /// Codes: rank A 2-10 J Q K + suit H D C S ("10H"), "JK" for a joker, "?" when unreadable.
 struct ScannedCard: Identifiable, Hashable {
     let id = UUID()
-    var code: String
+    var code: String { didSet { was = nil } }
+    /// What the photo reader saw, when the rules corrected it
+    var was: String?
 
     static let ranks = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]
     static let suits = ["H", "D", "C", "S"]
@@ -114,10 +116,23 @@ enum BurracoScan {
         default: throw Failure.unreadable
         }
         guard let reply = try? JSONDecoder().decode(Reply.self, from: data) else { throw Failure.unreadable }
-        return reply.melds.map { ScannedMeld(cards: $0.map(ScannedCard.init)) }
+        return melds(from: reply)
     }
 
-    private struct Reply: Decodable { var melds: [[String]] }
+    /// The website corrects cards that make a meld impossible and says which
+    struct Reply: Decodable {
+        struct Fix: Decodable { var meld: Int, card: Int, was: String }
+        var melds: [[String]]
+        var fixed: [Fix]?
+    }
+
+    static func melds(from reply: Reply) -> [ScannedMeld] {
+        var melds = reply.melds.map { ScannedMeld(cards: $0.map(ScannedCard.init)) }
+        for fix in reply.fixed ?? [] where melds.indices.contains(fix.meld) && melds[fix.meld].cards.indices.contains(fix.card) {
+            melds[fix.meld].cards[fix.card].was = fix.was
+        }
+        return melds
+    }
 
     /// At most 1600 px on the long side, under the server limit
     static func jpeg(_ image: UIImage) -> Data? {

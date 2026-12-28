@@ -144,4 +144,13 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(meld("AD KD QD JD 10D 9D 8D").burraco, .clean)
         XCTAssertNil(meld("AD KD QD JD 10D 8D 6D").burraco)
     }
+
+    func testReaderCorrectionsAreShownUntilEdited() throws {
+        let json = #"{"melds":[["AD","KD"]],"fixed":[{"meld":0,"card":1,"was":"KH","now":"KD"},{"meld":4,"card":0,"was":"KH","now":"KD"}],"model":"x"}"#
+        var melds = BurracoScan.melds(from: try JSONDecoder().decode(BurracoScan.Reply.self, from: Data(json.utf8)))
+        XCTAssertEqual(melds[0].cards.map(\.was), [nil, "KH"])
+        melds[0].cards[1].code = "KS"
+        XCTAssertNil(melds[0].cards[1].was)
+        XCTAssertEqual(BurracoScan.melds(from: try JSONDecoder().decode(BurracoScan.Reply.self, from: Data(#"{"melds":[["AD"]]}"#.utf8))).count, 1)
+    }
 }
