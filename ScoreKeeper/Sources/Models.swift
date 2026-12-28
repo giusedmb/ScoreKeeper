@@ -35,6 +35,8 @@ public struct Game: Codable, Identifiable, Hashable {
     public var rounds: [Round]
     public var isCompleted: Bool
     public var gameTypeName: String?
+    /// Final ranking. Missing in games saved by older versions
+    public var standings: [GameStanding]? = nil
 
     public init(id: UUID = UUID(), date: Date = Date(), participantIds: [UUID] = [], rounds: [Round] = [], isCompleted: Bool = false, gameTypeName: String? = nil) {
         self.id = id
@@ -120,6 +122,7 @@ public struct CiccopaoloRound: Codable, Identifiable, Hashable {
     public var extraScores: [UUID: Int] // Player.id -> count of extra points
     public var coppiaScores: [UUID: Int] // Player.id -> count of "Coppia" declarations (each +3)
     public var menoDiNoveScores: [UUID: Int] // Player.id -> count of "Meno di 9" declarations (each +2)
+    public var ciccopaoloScores: [UUID: Int] // Player.id -> count of "Ciccopaolo" points (each +8)
     
     // Detailed card selections for primiera
     public var primieraDetails: [UUID: [String: Int]]?
@@ -136,6 +139,7 @@ public struct CiccopaoloRound: Codable, Identifiable, Hashable {
         case extraScores
         case coppiaScores
         case menoDiNoveScores
+        case ciccopaoloScores
         case primieraDetails
     }
     
@@ -150,6 +154,7 @@ public struct CiccopaoloRound: Codable, Identifiable, Hashable {
         extraScores: [UUID: Int] = [:],
         coppiaScores: [UUID: Int] = [:],
         menoDiNoveScores: [UUID: Int] = [:],
+        ciccopaoloScores: [UUID: Int] = [:],
         primieraDetails: [UUID: [String: Int]]? = nil
     ) {
         self.id = id
@@ -162,6 +167,7 @@ public struct CiccopaoloRound: Codable, Identifiable, Hashable {
         self.extraScores = extraScores
         self.coppiaScores = coppiaScores
         self.menoDiNoveScores = menoDiNoveScores
+        self.ciccopaoloScores = ciccopaoloScores
         self.primieraDetails = primieraDetails
     }
     
@@ -184,6 +190,7 @@ public struct CiccopaoloRound: Codable, Identifiable, Hashable {
         extraScores = try container.decode([UUID: Int].self, forKey: .extraScores)
         coppiaScores = (try? container.decode([UUID: Int].self, forKey: .coppiaScores)) ?? [:]
         menoDiNoveScores = (try? container.decode([UUID: Int].self, forKey: .menoDiNoveScores)) ?? [:]
+        ciccopaoloScores = (try? container.decode([UUID: Int].self, forKey: .ciccopaoloScores)) ?? [:]
         primieraDetails = try container.decodeIfPresent([UUID: [String: Int]].self, forKey: .primieraDetails)
     }
     
@@ -199,6 +206,7 @@ public struct CiccopaoloRound: Codable, Identifiable, Hashable {
         try container.encode(extraScores, forKey: .extraScores)
         try container.encode(coppiaScores, forKey: .coppiaScores)
         try container.encode(menoDiNoveScores, forKey: .menoDiNoveScores)
+        try container.encode(ciccopaoloScores, forKey: .ciccopaoloScores)
         try container.encodeIfPresent(primieraDetails, forKey: .primieraDetails)
     }
     
@@ -211,6 +219,7 @@ public struct CiccopaoloRound: Codable, Identifiable, Hashable {
         total += scopeScores[id] ?? 0
         total += (coppiaScores[id] ?? 0) * 3
         total += (menoDiNoveScores[id] ?? 0) * 2
+        total += (ciccopaoloScores[id] ?? 0) * 8
         total += extraScores[id] ?? 0
         return total
     }
@@ -465,6 +474,11 @@ public struct ScalaQuarantaRound: Codable, Identifiable, Hashable {
     }
 }
 
+public struct ScalaReentry: Codable, Hashable {
+    public var playerId: UUID
+    public var afterRound: Int // Rounds played when the player came back
+}
+
 public struct ScalaQuarantaGame: Codable, Identifiable, Hashable {
     public let id: UUID
     public var date: Date
@@ -472,6 +486,40 @@ public struct ScalaQuarantaGame: Codable, Identifiable, Hashable {
     public var players: [ScalaQuarantaPlayer]
     public var rounds: [ScalaQuarantaRound]
     public var isActive: Bool
+    public var reentries: [ScalaReentry]? = nil
+
+    /// Games with re-entries saved by older versions do not say when they happened, so rounds cannot be changed
+    public var canChangeRounds: Bool {
+        players.reduce(0) { $0 + $1.reentriesCount } == (reentries ?? []).count
+    }
+
+    /// Score a player would come back with: the highest among those still in
+    public var reentryScore: Int? { players.filter { !$0.isEliminated }.map(\.currentScore).max() }
+
+    /// Plays every round again, eliminations and re-entries included
+    mutating func replay() {
+        var kept: [ScalaReentry] = []
+        for i in players.indices {
+            players[i].currentScore = 0
+            players[i].isEliminated = false
+            players[i].reentriesCount = 0
+        }
+        for (index, round) in rounds.enumerated() {
+            rounds[index].roundNumber = index + 1
+            for i in players.indices where !players[i].isEliminated {
+                players[i].currentScore += round.scores[players[i].id] ?? 0
+                players[i].isEliminated = players[i].currentScore >= targetScore
+            }
+            for entry in reentries ?? [] where entry.afterRound == index + 1 {
+                guard let i = players.firstIndex(where: { $0.id == entry.playerId }), players[i].isEliminated, let score = reentryScore else { continue }
+                players[i].currentScore = score
+                players[i].isEliminated = false
+                players[i].reentriesCount += 1
+                kept.append(entry)
+            }
+        }
+        reentries = kept
+    }
     
     public var activePlayersCount: Int {
         players.filter { !$0.isEliminated }.count
@@ -508,4 +556,279 @@ public struct ScalaQuarantaGame: Codable, Identifiable, Hashable {
     }
 }
 
+// MARK: - Burraco Game Models
+public enum BurracoCardKind: String, Codable, CaseIterable {
+    case jolly, two, ace, high, low
 
+    public var label: String {
+        switch self {
+        case .jolly: return "Jolly"
+        case .two: return "Pinelle"
+        case .ace: return "Assi"
+        case .high: return "Dall'8 al K"
+        case .low: return "Dal 3 al 7"
+        }
+    }
+
+    public var hint: String {
+        switch self {
+        case .jolly, .ace: return ""
+        case .two: return "i 2"
+        case .high: return "8 9 10 J Q K"
+        case .low: return "3 4 5 6 7"
+        }
+    }
+
+    public var points: Int {
+        switch self {
+        case .jolly: return 30
+        case .two: return 20
+        case .ace: return 15
+        case .high: return 10
+        case .low: return 5
+        }
+    }
+
+    /// Copies of these cards in the two 54-card decks
+    public var maxCount: Int {
+        switch self {
+        case .jolly: return 4
+        case .two, .ace: return 8
+        case .high: return 48
+        case .low: return 40
+        }
+    }
+}
+
+public enum BurracoMeldKind: String, Codable, CaseIterable {
+    case clean, semi, dirty
+
+    public var label: String {
+        switch self {
+        case .clean: return "Pulito"
+        case .semi: return "Semipulito"
+        case .dirty: return "Sporco"
+        }
+    }
+
+    public var hint: String {
+        switch self {
+        case .clean: return "senza matte"
+        case .semi: return "7 pulite + matta"
+        case .dirty: return "con una matta"
+        }
+    }
+
+    public var points: Int {
+        switch self {
+        case .clean: return 200
+        case .semi: return 150
+        case .dirty: return 100
+        }
+    }
+
+    /// Fewest cards such a burraco can contain
+    public var minCards: Int { self == .semi ? 8 : 7 }
+}
+
+public struct BurracoCards: Codable, Hashable {
+    private var counts: [String: Int] = [:]
+
+    public subscript(kind: BurracoCardKind) -> Int {
+        get { counts[kind.rawValue] ?? 0 }
+        set { counts[kind.rawValue] = newValue }
+    }
+
+    public var count: Int { BurracoCardKind.allCases.reduce(0) { $0 + self[$1] } }
+    public var points: Int { BurracoCardKind.allCases.reduce(0) { $0 + self[$1] * $1.points } }
+
+    public init() {}
+}
+
+public struct BurracoMelds: Codable, Hashable {
+    private var counts: [String: Int] = [:]
+
+    public subscript(kind: BurracoMeldKind) -> Int {
+        get { counts[kind.rawValue] ?? 0 }
+        set { counts[kind.rawValue] = newValue }
+    }
+
+    public var count: Int { BurracoMeldKind.allCases.reduce(0) { $0 + self[$1] } }
+    public var points: Int { BurracoMeldKind.allCases.reduce(0) { $0 + self[$1] * $1.points } }
+    public var minCards: Int { BurracoMeldKind.allCases.reduce(0) { $0 + self[$1] * $1.minCards } }
+
+    public init() {}
+}
+
+/// What one side has at the end of a hand
+public struct BurracoEntry: Codable, Hashable {
+    public var table = BurracoCards()
+    public var hand = BurracoCards()
+    public var burrachi = BurracoMelds()
+    public var pozzettoTaken = true
+    /// Points already counted by the players. When set, they replace the cards counted by type
+    public var tablePoints: Int? = nil
+    public var handPoints: Int? = nil
+
+    public var tableTotal: Int { tablePoints ?? table.points }
+    public var handTotal: Int { handPoints ?? hand.points }
+    /// Cards listed by type: none when the total was typed
+    public var listedTable: BurracoCards { tablePoints == nil ? table : BurracoCards() }
+    public var listedHand: BurracoCards { handPoints == nil ? hand : BurracoCards() }
+
+    public init() {}
+}
+
+/// A single player, or a pair when four people play
+public struct BurracoSide: Codable, Identifiable, Hashable {
+    public var id = UUID()
+    public var name: String
+    public var playerIds: [UUID] // Original Player.id
+
+    public var isPair: Bool { playerIds.count > 1 }
+}
+
+public enum BurracoCloser: Codable, Hashable {
+    case nobody
+    case side(UUID)
+}
+
+public struct BurracoScore: Hashable {
+    public static let closingBonus = 100
+    public static let pozzettoPenalty = 100
+
+    public var gained: Int
+    public var lost: Int
+    public var closing: Int
+    public var pozzetto: Int
+
+    public var net: Int { gained - lost }
+}
+
+public struct BurracoHand: Codable, Hashable {
+    public var closer: BurracoCloser? // nil = not chosen yet
+    public var entries: [UUID: BurracoEntry] // BurracoSide.id -> cards
+
+    public init(sides: [BurracoSide]) {
+        closer = nil
+        entries = Dictionary(uniqueKeysWithValues: sides.map { ($0.id, BurracoEntry()) })
+    }
+
+    /// Whoever closes has taken the pozzetto and, when playing alone, has no cards left
+    public func entry(for side: BurracoSide) -> BurracoEntry {
+        var entry = entries[side.id] ?? BurracoEntry()
+        if closer == .side(side.id) {
+            entry.pozzettoTaken = true
+            if !side.isPair {
+                entry.hand = BurracoCards()
+                entry.handPoints = nil
+            }
+        }
+        return entry
+    }
+
+    public func score(for side: BurracoSide) -> BurracoScore {
+        let entry = entry(for: side)
+        let closing = closer == .side(side.id) ? BurracoScore.closingBonus : 0
+        let pozzetto = entry.pozzettoTaken ? 0 : BurracoScore.pozzettoPenalty
+        return BurracoScore(
+            gained: entry.tableTotal + entry.burrachi.points + closing,
+            lost: entry.handTotal + pozzetto,
+            closing: closing,
+            pozzetto: pozzetto
+        )
+    }
+
+    /// Cards of one kind already assigned anywhere in the hand
+    public func used(_ kind: BurracoCardKind, sides: [BurracoSide]) -> Int {
+        sides.reduce(0) { $0 + entry(for: $1).listedTable[kind] + entry(for: $1).listedHand[kind] }
+    }
+
+    /// First reason why the hand is impossible, or nil
+    public func problem(sides: [BurracoSide]) -> (sideId: UUID?, message: String)? {
+        if closer == nil { return (nil, "Indica chi ha chiuso la mano, oppure «Nessuno».") }
+        for side in sides {
+            let entry = entry(for: side)
+            for (points, what) in [(entry.tablePoints, "carte calate"), (entry.handPoints, "carte in mano")] where (points ?? 0) % 5 != 0 {
+                return (side.id, "\(side.name): i punti delle \(what) devono essere un multiplo di 5.")
+            }
+        }
+        for kind in BurracoCardKind.allCases where used(kind, sides: sides) > kind.maxCount {
+            return (nil, "Troppe carte «\(kind.label)»: nei due mazzi ce ne sono \(kind.maxCount).")
+        }
+        for side in sides {
+            let entry = entry(for: side)
+            let isListed = entry.tablePoints == nil // with a total there are no cards to check
+            if isListed && entry.table.count < entry.burrachi.minCards {
+                return (side.id, "\(side.name): per questi burrachi servono almeno \(entry.burrachi.minCards) carte calate, ne hai segnate \(entry.table.count). Conta anche le carte dentro i burrachi.")
+            }
+            if isListed && entry.table[.jolly] + entry.table[.two] < entry.burrachi[.semi] + entry.burrachi[.dirty] {
+                return (side.id, "\(side.name): ogni burraco sporco o semipulito contiene un jolly o una pinella. Aggiungili alle carte calate.")
+            }
+            if closer == .side(side.id) && entry.burrachi.count == 0 {
+                return (side.id, "\(side.name): per chiudere serve almeno un burraco.")
+            }
+        }
+        return nil
+    }
+}
+
+public struct BurracoRound: Codable, Identifiable, Hashable {
+    public var id = UUID()
+    public var hand: BurracoHand
+}
+
+public struct BurracoGame: Codable, Identifiable, Hashable {
+    public var id = UUID()
+    public var date = Date()
+    public var targetScore: Int
+    public var sides: [BurracoSide]
+    public var rounds: [BurracoRound] = []
+    public var draft: BurracoHand? = nil // Hand being entered, kept if the sheet is closed
+    public var isActive = true
+
+    public func total(for side: BurracoSide) -> Int {
+        rounds.reduce(0) { $0 + $1.hand.score(for: side).net }
+    }
+
+    public var standings: [(side: BurracoSide, total: Int)] {
+        sides.map { (side: $0, total: total(for: $0)) }.sorted { $0.total > $1.total }
+    }
+
+    /// Side with the most points, nil when tied
+    public var leader: BurracoSide? {
+        let ranking = standings
+        guard ranking.count > 1, ranking[0].total > ranking[1].total else { return nil }
+        return ranking[0].side
+    }
+
+    public var isTargetReached: Bool {
+        (standings.first?.total ?? 0) >= targetScore
+    }
+
+    /// Highest total wins once someone reaches the target; a tie means one more hand
+    public var matchWinner: BurracoSide? {
+        isTargetReached ? leader : nil
+    }
+
+    private func ranking(_ hand: BurracoHand) -> [(side: BurracoSide, net: Int)] {
+        sides.map { (side: $0, net: hand.score(for: $0).net) }.sorted { $0.net > $1.net }
+    }
+
+    public func handWinner(_ hand: BurracoHand) -> BurracoSide? {
+        let ranking = ranking(hand)
+        guard ranking.count > 1, ranking[0].net > ranking[1].net else { return nil }
+        return ranking[0].side
+    }
+
+    public func handLoser(_ hand: BurracoHand) -> BurracoSide? {
+        let ranking = ranking(hand)
+        guard ranking.count > 1, ranking[ranking.count - 1].net < ranking[ranking.count - 2].net else { return nil }
+        return ranking[ranking.count - 1].side
+    }
+
+    public func closerDescription(_ hand: BurracoHand) -> String {
+        guard let side = sides.first(where: { hand.closer == .side($0.id) }) else { return "Nessuno ha chiuso" }
+        return "Chiude \(side.name)"
+    }
+}

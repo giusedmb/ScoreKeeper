@@ -5,7 +5,7 @@
 [![SwiftUI](https://img.shields.io/badge/UI-SwiftUI-informational.svg?style=flat-square)](https://developer.apple.com/xcode/swiftui/)
 [![XcodeGen](https://img.shields.io/badge/Project-XcodeGen-brightgreen.svg?style=flat-square)](https://github.com/yonaskolb/XcodeGen)
 
-A premium, modern, and haptics-rich score tracker for card games. Designed specifically for Italian card game classics (such as Scopa, Briscola, Bisca, Ciccopaolo, and Scala 40), **ScoreKeeper** features a stunning dark-mode interface, fluid animations, and custom haptic feedback profiles to elevate your tabletop game nights.
+A premium, modern, and haptics-rich score tracker for card games. Designed specifically for Italian card game classics (such as Scopa, Briscola, Bisca, Ciccopaolo, Scala 40, and Burraco), **ScoreKeeper** has a light and dark interface, one colour and icon per game, undo, history and rematch.
 
 ---
 
@@ -20,7 +20,8 @@ A premium, modern, and haptics-rich score tracker for card games. Designed speci
 ## ✨ Features
 
 - **🧮 Interactive Primiera Solver:** A specialized calculator ([PrimieraCalculatorView](file:///Users/giuseppedambrosi/Antigravity/ScoreApp/ScoreKeeper/Sources/PrimieraCalculatorView.swift)) to instantly determine the Primiera winner by comparing the highest card per suit.
-- **📱 Premium Glassmorphic Design:** Apple-inspired dark aesthetic, utilizing a curated color palette (pitch black, graphite cards, gold accents) optimized for high contrast and readability around the gaming table.
+- **📱 Light and dark design:** the rules are in `DESIGN.md`.
+- **📷 Burraco from a photo:** photograph the melds or the cards left in hand, correct what was misread, then accept the points. The photo goes to `/api/scan` of the companion website, which uses free shared models: they are often busy, and points can always be typed.
 - **⚡ Tactile Haptics:** Custom-engineered haptic feedback utilizing `UIImpactFeedbackGenerator` and `UINotificationFeedbackGenerator`. Experience subtle ticks on adjustments, success feedback on round wins, and a custom **Tap-Tap-Tap-BOOM** sequence upon winning a game.
 - **🔄 Session Persistence:** Built-in local storage that automatically saves your active sessions and game history, ensuring you can resume a match even if the app restarts.
 - **👥 Player Directory:** Maintain a local roster of players with customizable names, tracking their participation and status.
@@ -37,6 +38,7 @@ A premium, modern, and haptics-rich score tracker for card games. Designed speci
 | **Briscola** | Trick-taking game | Simple interface to track score out of the traditional 120-point deck total. |
 | **Bisca** | Multi-player survival game | Elimination-based mode where players start with a set number of "lives". Last player standing wins. |
 | **Ciccopaolo** | Advanced Scopa variant | Features specialized score sheets tracking *Carte*, *Primiera*, *Settebello*, *Denari* (updated from *Mazzo*), and sweeps. Supports best-of-3 tournament rounds. |
+| **Burraco** | Meld game with two decks | 2–4 players (pairs with 4), target of 505/1005/2005 or custom. Per hand: clean/semi-clean/dirty burrachi, melded cards, closing bonus, cards left in hand and untaken *pozzetto* as penalties. Negative totals, editable hands. |
 | **Standard Points** | General card/board games | A clean, round-by-round point logger suitable for any tabletop game. |
 
 
@@ -79,7 +81,6 @@ We want to expand ScoreKeeper to become the ultimate tabletop companion. Here is
 
 ### 🃏 More Games
 - **Tressette:** Custom scoring suite including *Napola* (Ace, Two, Three of the same suit) and declaration bonus tracking.
-- **Burraco:** Support for meld-based card tracking, wildcards, and clean/dirty burraco calculations.
 - **Machiavelli & Ramino:** Round-based penalty trackers and phase-completion checkmarks.
 - **Custom Game Engine:** Create custom rule presets (e.g. choose target scores, add custom bonus fields, or toggles for round/elimination types).
 

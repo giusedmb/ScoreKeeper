@@ -13,9 +13,38 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_NSCameraUsageDescription: "Per fotografare le carte di Burraco e contare i punti."
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        TARGETED_DEVICE_FAMILY: "1,2"
         PRODUCT_BUNDLE_IDENTIFIER: com.giuseppedambrosi.ScoreKeeper
         DEVELOPMENT_TEAM: ""
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         SWIFT_VERSION: "6.0"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+  ScoreKeeperTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: ScoreKeeperTests
+      - path: ScoreKeeper/Sources/Models.swift
+      - path: ScoreKeeper/Sources/Storage.swift
+      - path: ScoreKeeper/Sources/GameCatalog.swift
+      - path: ScoreKeeper/Sources/BurracoScan.swift
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        OTHER_LDFLAGS: "-framework SwiftUI"
+        PRODUCT_BUNDLE_IDENTIFIER: com.giuseppedambrosi.ScoreKeeperTests
+schemes:
+  ScoreKeeper:
+    build:
+      targets:
+        ScoreKeeper: all
+        ScoreKeeperTests: [test]
+    test:
+      targets: [ScoreKeeperTests]

@@ -2,15 +2,14 @@ import SwiftUI
 import UIKit
 
 extension Color {
-    // Apple-inspired Color Palette
-    public static let appAccent = Color.blue
-    public static let appBackground = Color.black
-    public static let cardBackground = Color(white: 0.08)
-    public static let cardStroke = Color.white.opacity(0.06)
-    
-    public static let trophyGold = Color(red: 1.0, green: 0.73, blue: 0.0) // Premium Apple-style Gold
-    public static let scorePositive = Color(red: 0.18, green: 0.8, blue: 0.44) // iOS Green
-    public static let scoreNegative = Color(red: 1.0, green: 0.23, blue: 0.18) // iOS Red
+    // Old names, now drawn from the Soft Vitals palette
+    static let appAccent = SV.Palette.skyInk
+    static let appBackground = SV.Palette.canvas
+    static let cardBackground = SV.Palette.surface
+    static let cardStroke = SV.Palette.line
+    static let trophyGold = SV.Palette.butterInk
+    static let scorePositive = SV.Palette.mintInk
+    static let scoreNegative = Color.sv(light: 0xB3261E, dark: 0xFF9D94)
 }
 
 // MARK: - Haptic Utility
@@ -62,5 +61,20 @@ public func triggerGameWinHaptics() {
     // BOOM!
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
         heavy.impactOccurred()
+    }
+}
+
+@MainActor
+public func triggerMegaVibration() {
+    let heavy = UIImpactFeedbackGenerator(style: .heavy)
+    heavy.prepare()
+    heavy.impactOccurred()
+    
+    for delay in [0.08, 0.16, 0.24, 0.32, 0.40] {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            let gen = UIImpactFeedbackGenerator(style: .heavy)
+            gen.prepare()
+            gen.impactOccurred()
+        }
     }
 }

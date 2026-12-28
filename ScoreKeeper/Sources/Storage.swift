@@ -13,6 +13,15 @@ public class GameStore {
     public var scopaGame: ScopaGame? = nil
     public var briscolaGame: BriscolaGame? = nil
     public var scalaQuarantaGame: ScalaQuarantaGame? = nil
+    public var burracoGame: BurracoGame? = nil
+    
+    /// Last players and options used in each game, to preselect them and to offer the rematch
+    public var lastSetups: [String: GameSetup] = [:]
+    /// Game that has just ended: the root view shows its ranking
+    public var finished: Game? = nil
+    /// Message with "Annulla" shown after a change
+    public var toast: StoreToast? = nil
+    private var undoSnapshot: Snapshot? = nil
     
     // UI temporary state for the active/current round
     public var activeRoundScores: [UUID: Int] = [:]
@@ -20,46 +29,59 @@ public class GameStore {
     
     // File URLs
     private var playersURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        directory
             .appendingPathComponent("players.json")
     }
     
     private var historyURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        directory
             .appendingPathComponent("history.json")
     }
     
     private var currentGameURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        directory
             .appendingPathComponent("current_game.json")
     }
     
     private var biscaGameURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        directory
             .appendingPathComponent("bisca_game.json")
     }
     
     private var ciccopaoloGameURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        directory
             .appendingPathComponent("ciccopaolo_game.json")
     }
     
     private var scopaGameURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        directory
             .appendingPathComponent("scopa_game.json")
     }
     
     private var briscolaGameURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        directory
             .appendingPathComponent("briscola_game.json")
     }
     
     private var scalaQuarantaGameURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        directory
             .appendingPathComponent("scala_quaranta_game.json")
     }
     
-    public init() {
+    private var burracoGameURL: URL {
+        directory
+            .appendingPathComponent("burraco_game.json")
+    }
+    
+    private var setupsURL: URL {
+        directory
+            .appendingPathComponent("setups.json")
+    }
+    
+    private let directory: URL
+    
+    public init(directory: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]) {
+        self.directory = directory
         loadAll()
     }
     
@@ -73,6 +95,8 @@ public class GameStore {
         saveJSON(scopaGame, to: scopaGameURL)
         saveJSON(briscolaGame, to: briscolaGameURL)
         saveJSON(scalaQuarantaGame, to: scalaQuarantaGameURL)
+        saveJSON(burracoGame, to: burracoGameURL)
+        saveJSON(lastSetups, to: setupsURL)
     }
     
     public func loadAll() {
@@ -84,6 +108,8 @@ public class GameStore {
         scopaGame = loadJSON(ScopaGame.self, from: scopaGameURL)
         briscolaGame = loadJSON(BriscolaGame.self, from: briscolaGameURL)
         scalaQuarantaGame = loadJSON(ScalaQuarantaGame.self, from: scalaQuarantaGameURL)
+        burracoGame = loadJSON(BurracoGame.self, from: burracoGameURL)
+        lastSetups = loadJSON([String: GameSetup].self, from: setupsURL) ?? [:]
         
         resetActiveRoundState()
     }
@@ -135,6 +161,20 @@ public class GameStore {
         players.remove(atOffsets: offsets)
         saveAll()
     }
+
+    public func deletePlayer(id: UUID) {
+        players.removeAll(where: { $0.id == id })
+        saveAll()
+    }
+
+    public func updatePlayerName(id: UUID, newName: String) {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let index = players.firstIndex(where: { $0.id == id }) {
+            players[index].name = trimmed
+            saveAll()
+        }
+    }
     
     // MARK: - Game Management
     public func startNewGame(participantIds: [UUID]) {
@@ -144,14 +184,7 @@ public class GameStore {
         saveAll()
     }
     
-    public func endCurrentGame() {
-        guard var game = currentGame else { return }
-        game.isCompleted = true
-        game.gameTypeName = "Punti (Standard)"
-        gamesHistory.insert(game, at: 0)
-        currentGame = nil
-        saveAll()
-    }
+    public func endCurrentGame() { archive(.standard) }
     
     public func cancelCurrentGame() {
         currentGame = nil
@@ -207,6 +240,12 @@ public class GameStore {
         saveAll()
     }
     
+    public func updateRound(_ round: Round) {
+        guard let index = currentGame?.rounds.firstIndex(where: { $0.id == round.id }) else { return }
+        currentGame?.rounds[index] = round
+        saveAll()
+    }
+    
     public func deleteRound(at offsets: IndexSet) {
         guard var game = currentGame else { return }
         game.rounds.remove(atOffsets: offsets)
@@ -236,9 +275,7 @@ public class GameStore {
             
             // Check if there is now exactly one survivor
             let survivors = game.players.filter { !$0.isEliminated }
-            if survivors.count == 1 {
-                saveCompletedBiscaGame()
-            }
+            if survivors.count == 1 { archive(.bisca) }
         }
     }
     
@@ -258,9 +295,7 @@ public class GameStore {
             
             // Check if there is now exactly one survivor (in case the donor dies and nobody else remains)
             let survivors = game.players.filter { !$0.isEliminated }
-            if survivors.count == 1 {
-                saveCompletedBiscaGame()
-            }
+            if survivors.count == 1 { archive(.bisca) }
         }
     }
     
@@ -299,6 +334,7 @@ public class GameStore {
         extraScores: [UUID: Int],
         coppiaScores: [UUID: Int] = [:],
         menoDiNoveScores: [UUID: Int] = [:],
+        ciccopaoloScores: [UUID: Int] = [:],
         primieraDetails: [UUID: [String: Int]]? = nil
     ) {
         guard var game = ciccopaoloGame else { return }
@@ -314,6 +350,7 @@ public class GameStore {
             extraScores: extraScores,
             coppiaScores: coppiaScores,
             menoDiNoveScores: menoDiNoveScores,
+            ciccopaoloScores: ciccopaoloScores,
             primieraDetails: primieraDetails
         )
         
@@ -348,17 +385,13 @@ public class GameStore {
                         game.players[j].currentPartitionScore = 0
                     }
                     
-                    // Save to history if the match is finished!
-                    let requiredWins = game.matchFormat == .bottaSecca ? 1 : 2
-                    if game.players[winnerIdx].gameWins >= requiredWins {
-                        saveCompletedCiccopaoloGame(game: game)
-                    }
                 }
             }
         }
         
         self.ciccopaoloGame = game
         saveAll()
+        if game.isMatchFinished { archive(.ciccopaolo) }
     }
     
     public func deleteCiccopaoloRound(at offsets: IndexSet) {
@@ -411,17 +444,13 @@ public class GameStore {
                             game.players[j].currentPartitionScore = 0
                         }
                         
-                        // Save to history if the match is finished
-                        let requiredWins = game.matchFormat == .bottaSecca ? 1 : 2
-                        if game.players[winnerIdx].gameWins >= requiredWins {
-                            saveCompletedCiccopaoloGame(game: game)
-                        }
                     }
                 }
             }
             
             self.ciccopaoloGame = game
             saveAll()
+        if game.isMatchFinished { archive(.ciccopaolo) }
         }
     }
     
@@ -440,66 +469,6 @@ public class GameStore {
     public func endCiccopaoloGame() {
         self.ciccopaoloGame = nil
         saveAll()
-    }
-    
-    // MARK: - Unified History Saving
-    public func saveGameToHistory(participantIds: [UUID], rounds: [Round], gameTypeName: String) {
-        let historyGame = Game(
-            participantIds: participantIds,
-            rounds: rounds,
-            isCompleted: true,
-            gameTypeName: gameTypeName
-        )
-        gamesHistory.insert(historyGame, at: 0)
-        saveAll()
-    }
-    
-    public func saveCompletedBiscaGame() {
-        guard let game = biscaGame else { return }
-        let survivors = game.players.filter { !$0.isEliminated }
-        guard survivors.count == 1 else { return }
-        let winnerId = survivors[0].id
-        
-        let participantIds = game.players.map { $0.id }
-        var scores: [UUID: Int] = [:]
-        for p in game.players {
-            scores[p.id] = p.lives
-        }
-        let round = Round(roundNumber: 1, scores: scores, winnerId: winnerId, note: "Vite rimanenti")
-        
-        saveGameToHistory(participantIds: participantIds, rounds: [round], gameTypeName: "Bisca")
-    }
-    
-    public func saveCompletedCiccopaoloGame(game: CiccopaoloGame) {
-        let participantIds = game.players.map { $0.id }
-        
-        // Find overall winner based on gameWins
-        let maxWins = game.players.map { $0.gameWins }.max() ?? 0
-        let winners = game.players.filter { $0.gameWins == maxWins }
-        let winnerId: UUID? = winners.count == 1 ? winners[0].id : nil
-        
-        var historyRounds: [Round] = []
-        var roundCounter = 1
-        
-        for gameRounds in game.completedGamesRounds {
-            for cpRound in gameRounds {
-                var scores: [UUID: Int] = [:]
-                for pId in participantIds {
-                    scores[pId] = cpRound.pointsForPlayer(id: pId)
-                }
-                
-                // Find round winner (highest score, unique)
-                let maxPts = participantIds.map { cpRound.pointsForPlayer(id: $0) }.max() ?? 0
-                let roundWinners = participantIds.filter { cpRound.pointsForPlayer(id: $0) == maxPts }
-                let roundWinner = roundWinners.count == 1 ? roundWinners[0] : nil
-                
-                let hRound = Round(roundNumber: roundCounter, scores: scores, winnerId: roundWinner)
-                historyRounds.append(hRound)
-                roundCounter += 1
-            }
-        }
-        
-        saveGameToHistory(participantIds: participantIds, rounds: historyRounds, gameTypeName: "Ciccopaolo")
     }
     
     // MARK: - Ciccopaolo Swap Player Action
@@ -557,12 +526,10 @@ public class GameStore {
             game.players[i].currentScore += newRound.pointsForPlayer(id: pid)
         }
         
-        if game.isFinished {
-            saveCompletedScopaGame(game: game)
-        }
         
         self.scopaGame = game
         saveAll()
+        if game.winner != nil { archive(.scopa) }
     }
     
     public func deleteScopaRound(at offsets: IndexSet) {
@@ -592,12 +559,10 @@ public class GameStore {
                 game.players[i].currentScore = game.rounds.reduce(0) { $0 + $1.pointsForPlayer(id: pid) }
             }
             
-            if game.isFinished {
-                saveCompletedScopaGame(game: game)
-            }
             
             self.scopaGame = game
             saveAll()
+        if game.winner != nil { archive(.scopa) }
         }
     }
     
@@ -614,27 +579,6 @@ public class GameStore {
     public func endScopaGame() {
         self.scopaGame = nil
         saveAll()
-    }
-    
-    private func saveCompletedScopaGame(game: ScopaGame) {
-        let participantIds = game.players.map { $0.id }
-        guard let winner = game.winner else { return }
-        
-        var historyRounds: [Round] = []
-        for scRound in game.rounds {
-            var scores: [UUID: Int] = [:]
-            for pId in participantIds {
-                scores[pId] = scRound.pointsForPlayer(id: pId)
-            }
-            let pts0 = scRound.pointsForPlayer(id: participantIds[0])
-            let pts1 = scRound.pointsForPlayer(id: participantIds[1])
-            let roundWinner = pts0 == pts1 ? nil : (pts0 > pts1 ? participantIds[0] : participantIds[1])
-            
-            let hRound = Round(roundNumber: scRound.roundNumber, scores: scores, winnerId: roundWinner)
-            historyRounds.append(hRound)
-        }
-        
-        saveGameToHistory(participantIds: participantIds, rounds: historyRounds, gameTypeName: "Scopa")
     }
     
     // MARK: - Briscola Game Actions
@@ -660,12 +604,10 @@ public class GameStore {
             }
         }
         
-        if game.isFinished {
-            saveCompletedBriscolaGame(game: game)
-        }
         
         self.briscolaGame = game
         saveAll()
+        if game.winner != nil { archive(.briscola) }
     }
     
     public func deleteBriscolaRound(at offsets: IndexSet) {
@@ -709,23 +651,6 @@ public class GameStore {
         saveAll()
     }
     
-    private func saveCompletedBriscolaGame(game: BriscolaGame) {
-        let participantIds = game.players.map { $0.id }
-        guard let winner = game.winner else { return }
-        
-        var historyRounds: [Round] = []
-        for brRound in game.rounds {
-            var scores: [UUID: Int] = [:]
-            for pId in participantIds {
-                scores[pId] = brRound.cardScores[pId] ?? 0
-            }
-            let hRound = Round(roundNumber: brRound.roundNumber, scores: scores, winnerId: brRound.winnerId)
-            historyRounds.append(hRound)
-        }
-        
-        saveGameToHistory(participantIds: participantIds, rounds: historyRounds, gameTypeName: "Briscola")
-    }
-    
     // MARK: - Scala Quaranta Game Actions
     public func startScalaQuarantaGame(targetScore: Int, players: [Player]) {
         let sqPlayers = players.map { ScalaQuarantaPlayer(id: $0.id, name: $0.name) }
@@ -759,40 +684,31 @@ public class GameStore {
             }
         }
         
-        // Check if finished
-        if game.isFinished {
-            saveCompletedScalaQuarantaGame(game: game)
-        }
         
         self.scalaQuarantaGame = game
         saveAll()
+        if game.isFinished { archive(.scala) }
     }
     
     public func deleteScalaQuarantaRound(at offsets: IndexSet) {
-        guard var game = scalaQuarantaGame else { return }
-        game.rounds.remove(atOffsets: offsets)
-        
-        // Re-index round numbers
-        for i in 0..<game.rounds.count {
-            game.rounds[i].roundNumber = i + 1
+        guard var game = scalaQuarantaGame, game.canChangeRounds else { return }
+        for index in offsets.sorted(by: >) {
+            game.rounds.remove(at: index)
+            game.reentries = game.reentries?.map { ScalaReentry(playerId: $0.playerId, afterRound: $0.afterRound > index ? $0.afterRound - 1 : $0.afterRound) }
         }
-        
-        // Recalculate scores from scratch
-        for i in 0..<game.players.count {
-            let pid = game.players[i].id
-            var calculatedScore = 0
-            for round in game.rounds {
-                calculatedScore += round.scores[pid] ?? 0
-            }
-            game.players[i].currentScore = calculatedScore
-            game.players[i].isEliminated = calculatedScore >= game.targetScore
-            if calculatedScore < game.targetScore {
-                game.players[i].isEliminated = false
-            }
-        }
-        
-        self.scalaQuarantaGame = game
+        game.replay()
+        scalaQuarantaGame = game
         saveAll()
+        if !game.rounds.isEmpty && game.isFinished { archive(.scala) }
+    }
+    
+    public func updateScalaQuarantaRound(updatedRound: ScalaQuarantaRound) {
+        guard var game = scalaQuarantaGame, game.canChangeRounds, let index = game.rounds.firstIndex(where: { $0.id == updatedRound.id }) else { return }
+        game.rounds[index] = updatedRound
+        game.replay()
+        scalaQuarantaGame = game
+        saveAll()
+        if game.isFinished { archive(.scala) }
     }
     
     public func resetScalaQuarantaGame() {
@@ -803,6 +719,7 @@ public class GameStore {
             game.players[i].reentriesCount = 0
         }
         game.rounds = []
+        game.reentries = nil
         self.scalaQuarantaGame = game
         saveAll()
     }
@@ -823,34 +740,254 @@ public class GameStore {
         if let maxActiveScore = activeScores.max() {
             game.players[pIndex].currentScore = maxActiveScore
             game.players[pIndex].isEliminated = false
+            let known = game.canChangeRounds
             game.players[pIndex].reentriesCount += 1
+            if known { game.reentries = (game.reentries ?? []) + [ScalaReentry(playerId: playerId, afterRound: game.rounds.count)] }
             self.scalaQuarantaGame = game
             saveAll()
         }
     }
     
-    private func saveCompletedScalaQuarantaGame(game: ScalaQuarantaGame) {
-        let participantIds = game.players.map { $0.id }
-        
-        var historyRounds: [Round] = []
-        for sqRound in game.rounds {
-            var scores: [UUID: Int] = [:]
-            for pId in participantIds {
-                scores[pId] = sqRound.scores[pId] ?? 0
+    // MARK: - Burraco Game Actions
+    public func startBurracoGame(targetScore: Int, sides: [[Player]]) {
+        burracoGame = BurracoGame(
+            targetScore: targetScore,
+            sides: sides.map { players in
+                BurracoSide(name: players.map(\.name).joined(separator: " e "), playerIds: players.map(\.id))
             }
-            
-            let roundWinnerId = sqRound.closingPlayerId
-            
-            let hRound = Round(
-                roundNumber: sqRound.roundNumber,
-                scores: scores,
-                winnerId: roundWinnerId,
-                note: sqRound.closingPlayerId != nil ? "Chiusura" : nil
-            )
-            historyRounds.append(hRound)
+        )
+        saveAll()
+    }
+    
+    /// Called at every tap while a hand is being entered, so it writes only the Burraco file
+    public func saveBurracoDraft(_ hand: BurracoHand) {
+        burracoGame?.draft = hand
+        saveJSON(burracoGame, to: burracoGameURL)
+    }
+    
+    /// Adds a hand, or replaces the one being edited. Returns the round id
+    @discardableResult
+    public func saveBurracoRound(_ hand: BurracoHand, editing roundId: UUID?) -> UUID? {
+        guard var game = burracoGame else { return nil }
+        
+        var savedHand = hand
+        for side in game.sides {
+            savedHand.entries[side.id] = hand.entry(for: side)
         }
         
-        saveGameToHistory(participantIds: participantIds, rounds: historyRounds, gameTypeName: "Scala 40")
+        let savedId: UUID
+        if let roundId, let index = game.rounds.firstIndex(where: { $0.id == roundId }) {
+            game.rounds[index].hand = savedHand
+            savedId = roundId
+        } else {
+            let round = BurracoRound(hand: savedHand)
+            game.rounds.append(round)
+            game.draft = nil
+            savedId = round.id
+        }
+        
+        burracoGame = game
+        saveAll()
+        if game.matchWinner != nil { archive(.burraco) }
+        return savedId
     }
+    
+    public func deleteBurracoRound(id: UUID) {
+        burracoGame?.rounds.removeAll { $0.id == id }
+        saveAll()
+    }
+    
+    public func resetBurracoGame() {
+        burracoGame?.rounds = []
+        burracoGame?.draft = nil
+        saveAll()
+    }
+    
+    public func finishBurracoGame() { archive(.burraco) }
 }
 
+// MARK: - Undo, start and end of any game
+public struct StoreToast: Equatable {
+    public let id = UUID()
+    public var message: String
+    public var canUndo: Bool
+}
+
+extension GameStore {
+    fileprivate struct Snapshot {
+        var history: [Game], standard: Game?, bisca: BiscaGame?, ciccopaolo: CiccopaoloGame?, scopa: ScopaGame?
+        var briscola: BriscolaGame?, scala: ScalaQuarantaGame?, burraco: BurracoGame?
+        var roundScores: [UUID: Int], roundWinner: UUID?
+    }
+    
+    /// Runs a change to a game and offers "Annulla". Every change made by the person goes through here.
+    public func perform(_ message: String, _ change: () -> Void) {
+        undoSnapshot = Snapshot(history: gamesHistory, standard: currentGame, bisca: biscaGame, ciccopaolo: ciccopaoloGame, scopa: scopaGame,
+                                briscola: briscolaGame, scala: scalaQuarantaGame, burraco: burracoGame,
+                                roundScores: activeRoundScores, roundWinner: activeRoundWinnerId)
+        change()
+        toast = finished == nil ? StoreToast(message: message, canUndo: true) : nil
+    }
+    
+    public var canUndo: Bool { undoSnapshot != nil }
+    
+    public func undo() {
+        guard let old = undoSnapshot else { return }
+        gamesHistory = old.history; currentGame = old.standard; biscaGame = old.bisca; ciccopaoloGame = old.ciccopaolo; scopaGame = old.scopa
+        briscolaGame = old.briscola; scalaQuarantaGame = old.scala; burracoGame = old.burraco
+        activeRoundScores = old.roundScores; activeRoundWinnerId = old.roundWinner
+        undoSnapshot = nil; finished = nil; toast = nil
+        saveAll()
+    }
+    
+    public func isActive(_ id: GameID) -> Bool {
+        switch id {
+        case .burraco: return burracoGame?.isActive == true
+        case .scopa: return scopaGame?.isActive == true
+        case .briscola: return briscolaGame?.isActive == true
+        case .bisca: return biscaGame?.isActive == true
+        case .ciccopaolo: return ciccopaoloGame?.isActive == true
+        case .scala: return scalaQuarantaGame?.isActive == true
+        case .standard: return currentGame != nil
+        }
+    }
+    
+    /// A player in an open game cannot be deleted
+    public func isPlaying(_ playerId: UUID) -> Bool {
+        let ids: [UUID] = (currentGame?.participantIds ?? []) + (biscaGame?.players.map(\.id) ?? []) + (ciccopaoloGame?.players.map(\.id) ?? [])
+            + (scopaGame?.players.map(\.id) ?? []) + (briscolaGame?.players.map(\.id) ?? []) + (scalaQuarantaGame?.players.map(\.id) ?? [])
+            + (burracoGame?.sides.flatMap(\.playerIds) ?? [])
+        return ids.contains(playerId)
+    }
+    
+    public func start(_ id: GameID, _ setup: GameSetup) {
+        let chosen = setup.playerIds.compactMap { pid in players.first { $0.id == pid } }
+        guard chosen.count >= id.playerRange.lowerBound else { return }
+        lastSetups[id.rawValue] = setup
+        undoSnapshot = nil; finished = nil; toast = nil
+        let target = setup.target ?? id.target?.standard ?? 0
+        switch id {
+        case .burraco: startBurracoGame(targetScore: target, sides: BurracoPairing.sides(chosen, pairing: Int(setup.option ?? "0") ?? 0))
+        case .scopa: startScopaGame(targetScore: target, players: chosen)
+        case .briscola: startBriscolaGame(targetWins: target, players: chosen)
+        case .bisca: startBiscaGame(maxLives: target, players: chosen)
+        case .ciccopaolo: startCiccopaoloGame(targetScore: target, matchFormat: CiccopaoloMatchFormat(rawValue: setup.option ?? "") ?? .bottaSecca, players: chosen)
+        case .scala: startScalaQuarantaGame(targetScore: target, players: chosen)
+        case .standard: startNewGame(participantIds: chosen.map(\.id))
+        }
+    }
+    
+    public func canRematch(_ id: GameID) -> Bool {
+        guard !isActive(id), let setup = lastSetups[id.rawValue] else { return false }
+        return setup.playerIds.allSatisfy { pid in players.contains { $0.id == pid } }
+    }
+    
+    /// Throws the open game away without writing it in the history
+    public func discard(_ id: GameID) {
+        switch id {
+        case .burraco: burracoGame = nil
+        case .scopa: scopaGame = nil
+        case .briscola: briscolaGame = nil
+        case .bisca: biscaGame = nil
+        case .ciccopaolo: ciccopaoloGame = nil
+        case .scala: scalaQuarantaGame = nil
+        case .standard: currentGame = nil
+        }
+        undoSnapshot = nil; toast = nil
+        saveAll()
+    }
+    
+    /// Closes the open game: ranking, history, and the final screen. Also used by "Termina la partita"
+    public func archive(_ id: GameID) {
+        var game = Game(isCompleted: true, gameTypeName: id.title)
+        var standings: [GameStanding] = []
+        /// Highest value first; the winner is whoever is alone at the top
+        func rank(_ items: [(name: String, value: Int, score: String)]) -> [GameStanding] {
+            let sorted = items.sorted { $0.value > $1.value }
+            let best = sorted.first?.value
+            let alone = sorted.filter { $0.value == best }.count == 1
+            return sorted.map { GameStanding(name: $0.name, score: $0.score, isWinner: alone && $0.value == best) }
+        }
+        /// Round winner: whoever has the most points, if alone
+        func top(_ scores: [UUID: Int]) -> UUID? {
+            let best = scores.values.max()
+            let winners = scores.filter { $0.value == best }
+            return winners.count == 1 ? winners.first?.key : nil
+        }
+        
+        switch id {
+        case .burraco:
+            guard let g = burracoGame else { return }
+            game.participantIds = g.sides.flatMap(\.playerIds)
+            game.rounds = g.rounds.enumerated().map { index, round in
+                var scores: [UUID: Int] = [:]
+                for side in g.sides { for pid in side.playerIds { scores[pid] = round.hand.score(for: side).net } }
+                let winner = g.handWinner(round.hand)
+                return Round(roundNumber: index + 1, scores: scores, winnerId: winner?.isPair == false ? winner?.playerIds.first : nil,
+                             note: "\(winner.map { "Vince \($0.name)" } ?? "Parità") · \(g.closerDescription(round.hand))")
+            }
+            standings = rank(g.sides.map { ($0.name, g.total(for: $0), g.total(for: $0).plainScore) })
+            burracoGame = nil
+        case .scopa:
+            guard let g = scopaGame else { return }
+            game.participantIds = g.players.map(\.id)
+            game.rounds = g.rounds.map { r in
+                let scores = Dictionary(uniqueKeysWithValues: g.players.map { ($0.id, r.pointsForPlayer(id: $0.id)) })
+                return Round(roundNumber: r.roundNumber, scores: scores, winnerId: top(scores))
+            }
+            standings = rank(g.players.map { ($0.name, $0.currentScore, "\($0.currentScore)") })
+            scopaGame = nil
+        case .briscola:
+            guard let g = briscolaGame else { return }
+            game.participantIds = g.players.map(\.id)
+            game.rounds = g.rounds.map { Round(roundNumber: $0.roundNumber, scores: $0.cardScores, winnerId: $0.winnerId) }
+            standings = rank(g.players.map { ($0.name, $0.gameWins, $0.gameWins == 1 ? "1 mano" : "\($0.gameWins) mani") })
+            briscolaGame = nil
+        case .bisca:
+            guard let g = biscaGame else { return }
+            game.participantIds = g.players.map(\.id)
+            let lives = Dictionary(uniqueKeysWithValues: g.players.map { ($0.id, $0.lives) })
+            game.rounds = [Round(roundNumber: 1, scores: lives, winnerId: top(lives), note: "Vite rimaste")]
+            standings = rank(g.players.map { ($0.name, $0.lives, $0.lives == 1 ? "1 vita" : "\($0.lives) vite") })
+            biscaGame = nil
+        case .ciccopaolo:
+            guard let g = ciccopaoloGame else { return }
+            game.participantIds = g.players.map(\.id)
+            game.rounds = (g.completedGamesRounds + [g.rounds]).flatMap { $0 }.enumerated().map { index, r in
+                let scores = Dictionary(uniqueKeysWithValues: g.players.map { ($0.id, r.pointsForPlayer(id: $0.id)) })
+                return Round(roundNumber: index + 1, scores: scores, winnerId: top(scores))
+            }
+            let best3 = g.matchFormat == .meglioDiTre
+            let shown = g.rounds.isEmpty ? (g.completedGamesRounds.last ?? []) : g.rounds
+            standings = rank(g.players.map { p in
+                let points = shown.reduce(0) { $0 + $1.pointsForPlayer(id: p.id) }
+                return (p.name, p.gameWins * 10_000 + points, best3 ? (p.gameWins == 1 ? "1 partita" : "\(p.gameWins) partite") : "\(points)")
+            })
+            ciccopaoloGame = nil
+        case .scala:
+            guard let g = scalaQuarantaGame else { return }
+            game.participantIds = g.players.map(\.id)
+            game.rounds = g.rounds.map { Round(roundNumber: $0.roundNumber, scores: $0.scores, winnerId: $0.closingPlayerId, note: $0.closingPlayerId == nil ? nil : "Chiusura") }
+            // Lowest score wins, and whoever is still in comes before the eliminated
+            standings = rank(g.players.map { ($0.name, -$0.currentScore - ($0.isEliminated ? 100_000 : 0), "\($0.currentScore)") })
+            scalaQuarantaGame = nil
+        case .standard:
+            guard let g = currentGame else { return }
+            game.participantIds = g.participantIds
+            game.rounds = g.rounds
+            standings = rank(g.participantIds.map { pid in
+                let wins = g.roundWins(for: pid), total = g.totalScore(for: pid)
+                let name = players.first { $0.id == pid }?.name ?? "Sconosciuto"
+                return (name, wins * 100_000 + total, wins > 0 ? "\(total.plainScore) pt, \(wins == 1 ? "1 mano vinta" : "\(wins) mani vinte")" : "\(total.plainScore) pt")
+            })
+            currentGame = nil
+        }
+        
+        toast = nil
+        guard !game.rounds.isEmpty else { saveAll(); return }
+        game.standings = standings
+        gamesHistory.insert(game, at: 0)
+        finished = game
+        saveAll()
+    }
+}

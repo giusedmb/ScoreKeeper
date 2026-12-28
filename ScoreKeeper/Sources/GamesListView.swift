@@ -2,269 +2,95 @@ import SwiftUI
 
 struct GamesListView: View {
     @Environment(GameStore.self) private var store
-    
-    // Binding parameters to pass down to GameView sheets
-    @State private var showingNewGame = false
-    @State private var showingAddPlayer = false
-    
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                // Header banner
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("SCEGLI UN GIOCO")
-                        .font(.caption)
-                        .fontWeight(.black)
-                        .foregroundColor(.secondary)
-                        .tracking(1.5)
-                    
-                    Text("Score Tracker")
-                        .font(.system(size: 34, weight: .bold))
-                        .foregroundColor(.white)
-                }
-                .padding(.horizontal)
-                .padding(.top, 16)
-                
-                // Games Grid/List
-                VStack(spacing: 16) {
-                    // SCOPA
-                    let isScopaActive = store.scopaGame?.isActive == true
-                    NavigationLink(destination: ScopaView().background(Color.appBackground)) {
-                        GameCard(
-                            title: "Scopa",
-                            subtitle: "Carte, Primiera, Settebello, Denari, Scope.",
-                            icon: "suit.diamond.fill",
-                            color: Color.orange,
-                            isActive: isScopaActive
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    
-                    // BRISCOLA
-                    let isBriscolaActive = store.briscolaGame?.isActive == true
-                    NavigationLink(destination: BriscolaView().background(Color.appBackground)) {
-                        GameCard(
-                            title: "Briscola",
-                            subtitle: "Traccia i punti della smazzata (120 pt totali).",
-                            icon: "suit.heart.fill",
-                            color: Color.red,
-                            isActive: isBriscolaActive
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    
-                    // BISCA
-                    let isBiscaActive = store.biscaGame?.isActive == true
-                    NavigationLink(destination: BiscaView().background(Color.appBackground)) {
-                        GameCard(
-                            title: "Bisca",
-                            subtitle: "Gioco ad eliminazione a vite. L'ultimo sopravvissuto vince.",
-                            icon: "suit.spade.fill",
-                            color: Color.purple,
-                            isActive: isBiscaActive
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    
-                    // CICCOPAOLO
-                    let isCiccopaoloActive = store.ciccopaoloGame?.isActive == true
-                    NavigationLink(destination: CiccopaoloView().background(Color.appBackground)) {
-                        GameCard(
-                            title: "Ciccopaolo",
-                            subtitle: "Variante Scopa con calcolo smazzate alla meglio di 3.",
-                            icon: "suit.club.fill",
-                            color: Color.green,
-                            isActive: isCiccopaoloActive
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    
-                    // SCALA 40
-                    let isScalaQuarantaActive = store.scalaQuarantaGame?.isActive == true
-                    NavigationLink(destination: ScalaQuarantaView().background(Color.appBackground)) {
-                        GameCard(
-                            title: "Scala 40",
-                            subtitle: "Traccia i punti di Scala Quaranta con calcolatore di carte in mano e rientri.",
-                            icon: "square.stack.3d.up.fill",
-                            color: Color.teal,
-                            isActive: isScalaQuarantaActive
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    
-                    // STANDARD POINTS
-                    let isStandardActive = store.currentGame != nil
-                    NavigationLink(destination: GameView(showingNewGame: $showingNewGame, showingAddPlayer: $showingAddPlayer).background(Color.appBackground)) {
-                        GameCard(
-                            title: "Punti (Standard)",
-                            subtitle: "Calcolo generico dei punti a round per qualsiasi gioco.",
-                            icon: "list.bullet.circle.fill",
-                            color: Color.blue,
-                            isActive: isStandardActive
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal)
-                
-                // Active player overview quick shortcut
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("GIOCATORI REGISTRATI")
-                        .font(.caption)
-                        .fontWeight(.black)
-                        .foregroundColor(.secondary)
-                        .tracking(1.5)
-                        .padding(.horizontal)
-                    
-                    if store.players.isEmpty {
-                        HStack {
-                            Text("Nessun giocatore registrato.")
-                                .font(.footnote)
-                                .foregroundColor(.secondary)
-                            Spacer()
-                            Button("Aggiungi") {
-                                triggerHaptic(.impact(.light))
-                                showingAddPlayer = true
-                            }
-                            .font(.footnote.bold())
-                            .foregroundColor(.appAccent)
-                        }
-                        .padding()
-                        .background(Color.cardBackground)
-                        .cornerRadius(16)
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.cardStroke, lineWidth: 1))
-                        .padding(.horizontal)
-                    } else {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 10) {
-                                ForEach(store.players) { player in
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "person.crop.circle")
-                                            .foregroundColor(.appAccent)
-                                        Text(player.name)
-                                            .font(.footnote.bold())
-                                            .foregroundColor(.primary)
-                                    }
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
-                                    .background(Color.cardBackground)
-                                    .cornerRadius(10)
-                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.cardStroke, lineWidth: 1))
-                                }
-                                
-                                Button(action: {
-                                    triggerHaptic(.impact(.light))
-                                    showingAddPlayer = true
-                                }) {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: "plus")
-                                        Text("Nuovo")
-                                    }
-                                    .font(.footnote.bold())
-                                    .foregroundColor(.appAccent)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
-                                    .background(Color.appAccent.opacity(0.12))
-                                    .cornerRadius(10)
-                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.appAccent.opacity(0.3), lineWidth: 1))
-                                }
-                            }
-                            .padding(.horizontal)
-                        }
-                    }
-                }
-                .padding(.vertical, 16)
-                
-                Spacer(minLength: 40)
-            }
-        }
-        .background(Color.appBackground)
-        .sheet(isPresented: $showingNewGame) {
-            NewGameView()
-        }
-        .sheet(isPresented: $showingAddPlayer) {
-            QuickAddPlayerView()
-        }
-    }
-}
+    let open: (GameID) -> Void
+    let rematch: (GameID) -> Void
 
-// MARK: - GAME CARD COMPONENT
-struct GameCard: View {
-    let title: String
-    let subtitle: String
-    let icon: String
-    let color: Color
-    let isActive: Bool
-    
-    @State private var pulse = false
-    
     var body: some View {
-        HStack(spacing: 16) {
-            // Icon frame
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(color.opacity(0.12))
-                    .frame(width: 50, height: 50)
-                
-                Image(systemName: icon)
-                    .font(.title2)
-                    .foregroundColor(color)
-            }
-            
-            // Content
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(title)
-                        .font(.headline)
-                        .foregroundColor(.white)
-                    
-                    if isActive {
-                        HStack(spacing: 3) {
-                            Circle()
-                                .fill(Color.scorePositive)
-                                .frame(width: 6, height: 6)
-                                .opacity(pulse ? 0.3 : 1.0)
-                            
-                            Text("ATTIVO")
-                                .font(.system(size: 9, weight: .black))
-                                .foregroundColor(Color.scorePositive)
+        let running = GameID.allCases.filter(store.isActive)
+        ScrollView {
+            VStack(alignment: .leading, spacing: SV.Space.s4) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: SV.Space.s3) {
+                        Image("Logo").resizable().frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 11)).accessibilityHidden(true)
+                        Text("Segnapunti").svText(.greetingSm)
+                    }
+                    Text(running.isEmpty ? "A cosa si gioca?" : running.count == 1 ? "Una partita in corso" : "\(running.count) partite in corso")
+                        .svText(.lead).foregroundStyle(SV.Palette.inkMuted)
+                }
+                ForEach(Array(running.enumerated()), id: \.element) { index, id in
+                    runningCard(id, isFirst: index == 0)
+                }
+                Text("Nuova partita").svText(.title)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: SV.Space.s3), GridItem(.flexible())], spacing: SV.Space.s3) {
+                    ForEach(GameID.allCases.filter { !running.contains($0) }) { id in
+                        Button { triggerHaptic(.impact(.light)); open(id) } label: {
+                            VStack(alignment: .leading, spacing: SV.Space.s3) {
+                                SKGameIcon(game: id)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(id.title).svText(.title)
+                                    Text(id.playersText).svText(.body).foregroundStyle(SV.Palette.inkSecondary)
+                                }
+                            }
+                            .skGameCard(id)
                         }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.scorePositive.opacity(0.12))
-                        .cornerRadius(6)
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.scorePositive.opacity(0.3), lineWidth: 1))
+                        .buttonStyle(.plain)
                     }
                 }
-                
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(2)
-            }
-            
-            Spacer()
-            
-            // Chevron
-            Image(systemName: "chevron.right")
-                .foregroundColor(.secondary.opacity(0.5))
-                .font(.system(size: 14, weight: .semibold))
-        }
-        .padding(.vertical, 16)
-        .padding(.horizontal, 16)
-        .background(Color.cardBackground)
-        .cornerRadius(18)
-        .overlay(
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(isActive ? color.opacity(0.4) : Color.cardStroke, lineWidth: 1)
-        )
-        .onAppear {
-            if isActive {
-                withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
-                    pulse = true
+                if let last = store.gamesHistory.first {
+                    Text("Ultima partita").svText(.title)
+                    VStack(alignment: .leading, spacing: SV.Space.s3) {
+                        HStack {
+                            if let id = GameID(historyName: last.gameTypeName) { SKGameIcon(game: id, size: 28) }
+                            Text(last.gameTypeName ?? "Partita").svText(.lead)
+                            Spacer()
+                            if let winner = last.standings?.first(where: \.isWinner) {
+                                Text("Vince \(winner.name)").svText(.body).foregroundStyle(SV.Palette.inkMuted)
+                            }
+                        }
+                        if let id = GameID(historyName: last.gameTypeName), store.canRematch(id) {
+                            Button("Rivincita") { rematch(id) }.buttonStyle(.svSecondary)
+                        }
+                    }
+                    .svCard(padding: SV.Space.s4)
                 }
             }
+            .foregroundStyle(SV.Palette.ink)
+            .padding(SV.Space.s5)
+        }
+        .background(SV.Palette.canvas)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private func runningCard(_ id: GameID, isFirst: Bool) -> some View {
+        Button { triggerHaptic(.impact(.medium)); open(id) } label: {
+            VStack(alignment: .leading, spacing: SV.Space.s3) {
+                HStack(spacing: SV.Space.s3) { SKGameIcon(game: id); Text(id.title).svText(.title) }
+                ForEach(Array(scores(id).prefix(4).enumerated()), id: \.offset) { _, row in
+                    HStack {
+                        Text(row.name).svText(.lead).lineLimit(1)
+                        Spacer()
+                        Text(row.score).svText(.metricSm).monospacedDigit()
+                    }
+                }
+                Text("Riprendi").svText(.title)
+                    .foregroundStyle(isFirst ? SV.Palette.onInverse : SV.Palette.ink)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(Capsule().fill(isFirst ? SV.Palette.inverse : SV.Palette.surfaceSunken))
+            }
+            .skGameCard(id)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func scores(_ id: GameID) -> [(name: String, score: String)] {
+        switch id {
+        case .burraco: return store.burracoGame.map { g in g.sides.map { ($0.name, g.total(for: $0).plainScore) } } ?? []
+        case .scopa: return store.scopaGame?.players.map { ($0.name, "\($0.currentScore)") } ?? []
+        case .briscola: return store.briscolaGame?.players.map { ($0.name, "\($0.gameWins)") } ?? []
+        case .bisca: return store.biscaGame?.players.map { ($0.name, "\($0.lives)") } ?? []
+        case .ciccopaolo: return store.ciccopaoloGame?.players.map { ($0.name, "\($0.currentPartitionScore)") } ?? []
+        case .scala: return store.scalaQuarantaGame?.players.map { ($0.name, "\($0.currentScore)") } ?? []
+        case .standard: return store.currentGame.map { g in g.participantIds.map { id in (store.players.first { $0.id == id }?.name ?? "Sconosciuto", g.totalScore(for: id).plainScore) } } ?? []
         }
     }
 }
